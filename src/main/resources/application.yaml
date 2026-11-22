@@ -19,9 +19,12 @@ spring:
         jwt:
           issuer-uri: ${AZURE_ISSUER_URI:https://login.microsoftonline.com/4fe52189-087c-4613-8660-500431cc0eb9/v2.0}
 
+  # ===================================================================
+  # RabbitMQ: consumidor de la cola q.cmd.voucher (voucher y boleta).
+  # ===================================================================
   rabbitmq:
-    host: ${RABBITMQ_HOST:localhost}
-    port: ${RABBITMQ_PORT:5672}
+    # Los dos nodos del clúster RabbitMQ.
+    addresses: ${RABBITMQ_ADDRESSES:localhost:5672,localhost:5673}
     username: ${RABBITMQ_USER:andesstay}
     password: ${RABBITMQ_PASSWORD:andesstay_dev}
     virtual-host: /
@@ -31,12 +34,36 @@ spring:
       simple:
         # ACK manual: el listener decide ACK, reintento o DLQ.
         acknowledge-mode: manual
-        prefetch: 10
+        # Se toma UN mensaje a la vez: mientras se procesa uno, los demás
+        # quedan "Ready" en la cola y se ven en la consola de RabbitMQ.
+        prefetch: 1
         concurrency: 1
-        max-concurrency: 3
+        max-concurrency: 1
         # Si el mensaje no se puede ni convertir (JSON inválido),
         # el contenedor lo rechaza SIN reencolar: va directo a la DLQ.
         default-requeue-rejected: false
+
+  # ===================================================================
+  # Kafka: consumidor de reservations.events (KPIs) y audit.timeline
+  # (actividad). El KafkaTemplate solo se usa para enviar al DLT.
+  # ===================================================================
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092,localhost:9093,localhost:9094}
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      # Un consumer group nuevo parte desde el primer evento guardado en el tópico.
+      auto-offset-reset: earliest
+      # Pocos registros por poll: si el procesamiento es lento (demo de lag)
+      # el consumidor no excede max.poll.interval.ms.
+      max-poll-records: 10
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+    listener:
+      # 3 consumidores por @KafkaListener = 1 por partición (paralelismo máximo).
+      concurrency: 3
 
 management:
   endpoints:
@@ -48,28 +75,52 @@ management:
       show-details: when-authorized
 
 # =====================================================================
-# Nombres de mensajería centralizados (MessagingProperties).
-# Deben coincidir con los de ms-andesstay-reservations.
+# Configuración propia de AndesStay
 # =====================================================================
 andesstay:
+  # -------------------------------------------------------------------
+  # RabbitMQ (MessagingProperties). Deben coincidir con ms-andesstay-reservations.
+  # -------------------------------------------------------------------
   messaging:
     exchanges:
-      commands: andesstay.commands
-      events: andesstay.events
-      dead-letter: andesstay.dlx
+      direct: cmd.direct
+      topic: cmd.topic
+      dead-letter: cmd.dead.dlx
 
     route:
-      queue: report.voucher.q
-      routing-key: "voucher.gen"
-      dead-letter-queue: report.voucher.dlq
+      queue: q.cmd.voucher
+      direct-key: voucher.gen
+      topic-pattern: "voucher.*"
+      dead-letter-queue: q.cmd.voucher.dlq
 
     retry:
       # Intentos totales ante un error recuperable antes de ir a la DLQ.
       max-attempts: 3
 
+    # Milisegundos que el mensaje queda retenido (Unacked) antes de procesarse,
+    # para que se alcance a ver en la consola de RabbitMQ. 0 = sin espera.
+    processing-delay-ms: ${RABBIT_PROCESSING_DELAY_MS:10000}
+
+  # -------------------------------------------------------------------
+  # Kafka
+  # -------------------------------------------------------------------
+  kafka:
+    topics:
+      reservation-events: reservations.events
+      audit-timeline: audit.timeline
+    groups:
+      kpis: andesstay-report-kpis
+      activity: andesstay-report-activity
+    # Los errores definitivos van a <tópico>.report.DLT
+    dead-letter-suffix: .report.DLT
+    # Retardo artificial por evento (ms) para mostrar consumer lag. 0 = tiempo real.
+    processing-delay-ms: ${KAFKA_PROCESSING_DELAY_MS:0}
+
 logging:
   level:
     cl.duoc.andesstay: INFO
+    # Los clientes de Kafka escriben mucho en INFO; solo avisos y errores.
+    org.apache.kafka: WARN
 
 # Tokens are accepted only when intended for AndesStay API.
 andesstay-security:

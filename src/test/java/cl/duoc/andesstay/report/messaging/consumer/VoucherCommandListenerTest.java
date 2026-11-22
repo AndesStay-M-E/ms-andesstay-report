@@ -42,9 +42,10 @@ class VoucherCommandListenerTest {
     @BeforeEach
     void setUp() {
         MessagingProperties properties = new MessagingProperties(
-                new MessagingProperties.Exchanges("andesstay.commands", "andesstay.events", "andesstay.dlx"),
-                new MessagingProperties.Route("report.voucher.q", "voucher.gen", "report.voucher.dlq"),
-                new MessagingProperties.Retry(3)
+                new MessagingProperties.Exchanges("cmd.direct", "cmd.topic", "cmd.dead.dlx"),
+                new MessagingProperties.Route("q.cmd.voucher", "voucher.gen", "voucher.*", "q.cmd.voucher.dlq"),
+                new MessagingProperties.Retry(3),
+                0L // sin retardo en las pruebas
         );
 
         service = mock(VoucherService.class);
@@ -92,7 +93,7 @@ class VoucherCommandListenerTest {
 
         listener.onVoucherMessage(envelope, message(0), channel);
 
-        verify(rabbitTemplate).send(eq(""), eq("report.voucher.q"), any(Message.class));
+        verify(rabbitTemplate).send(eq(""), eq("q.cmd.voucher"), any(Message.class));
         verify(channel).basicAck(DELIVERY_TAG, false);
     }
 

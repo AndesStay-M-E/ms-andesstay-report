@@ -4,7 +4,8 @@
 # Activar con: SPRING_PROFILES_ACTIVE=cloud
 #
 #   PostgreSQL: jdbc:postgresql://<endpoint-rds>:5432/<base>
-#   Oracle:     jdbc:oracle:thin:@//<endpoint-rds>:1521/<servicio>
+#   (El pom solo trae el driver de PostgreSQL. Para Oracle habría que
+#    agregar la dependencia com.oracle.database.jdbc:ojdbc17.)
 # =====================================================================
 spring:
   datasource:

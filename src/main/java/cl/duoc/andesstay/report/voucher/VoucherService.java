@@ -25,7 +25,7 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
- * Vouchers de reservas confirmadas y su reportería.
+ * Vouchers (reserva confirmada) y boletas (checkout) y su reportería.
  *
  * process() se invoca desde el consumidor RabbitMQ; el resto, desde la API REST.
  */
@@ -36,7 +36,15 @@ public class VoucherService {
     private static final Logger log =
             LoggerFactory.getLogger(VoucherService.class);
 
-    private static final String SUPPORTED_TYPE = "RESERVATION_VOUCHER";
+    /**
+     * Documentos que se pueden generar y el prefijo de su código:
+     *  - RESERVATION_VOUCHER: al confirmar (cmd.direct, voucher.gen).
+     *  - BOLETA:              al hacer checkout (cmd.topic, voucher.boleta).
+     */
+    private static final Map<String, String> CODE_PREFIXES = Map.of(
+            "RESERVATION_VOUCHER", "VCH",
+            "BOLETA", "BOL"
+    );
 
     private static final DateTimeFormatter CODE_DATE =
             DateTimeFormatter.ofPattern("yyyyMMdd");
@@ -82,7 +90,7 @@ public class VoucherService {
         voucher.setDocumentType(payload.documentType());
         voucher.setTraceId(envelope.traceId());
         voucher.setGeneratedAt(now);
-        voucher.setCode(buildCode(payload.reservationId(), now, envelope));
+        voucher.setCode(buildCode(payload.documentType(), payload.reservationId(), now, envelope));
 
         Voucher saved = repository.save(voucher);
 
@@ -150,13 +158,17 @@ public class VoucherService {
         );
     }
 
-    /** Ejemplo: VCH-000012-20261015-3FA8 (los 4 últimos caracteres vienen del eventId). */
-    private String buildCode(Long reservationId, LocalDateTime when, MessageEnvelope<?> envelope) {
+    /**
+     * Ejemplo: VCH-000012-20261015-3FA8 (voucher) o BOL-000012-20261018-9C1E (boleta).
+     * Los 4 últimos caracteres vienen del eventId.
+     */
+    private String buildCode(String documentType, Long reservationId, LocalDateTime when, MessageEnvelope<?> envelope) {
         String suffix = envelope.eventId().toString().replace("-", "")
                 .substring(0, 4)
                 .toUpperCase(Locale.ROOT);
 
-        return "VCH-%06d-%s-%s".formatted(reservationId, when.format(CODE_DATE), suffix);
+        return "%s-%06d-%s-%s".formatted(
+                CODE_PREFIXES.get(documentType), reservationId, when.format(CODE_DATE), suffix);
     }
 
     private void validate(MessageEnvelope<VoucherCommandPayload> envelope, VoucherCommandPayload payload) {
@@ -172,7 +184,7 @@ public class VoucherService {
             throw new NonRecoverableMessageException("El voucher no indica el destinatario");
         }
 
-        if (!SUPPORTED_TYPE.equals(payload.documentType())) {
+        if (payload.documentType() == null || !CODE_PREFIXES.containsKey(payload.documentType())) {
             throw new NonRecoverableMessageException("Tipo de documento no soportado: " + payload.documentType());
         }
     }

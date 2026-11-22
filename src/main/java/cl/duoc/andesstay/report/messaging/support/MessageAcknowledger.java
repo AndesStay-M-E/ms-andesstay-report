@@ -47,6 +47,34 @@ public class MessageAcknowledger {
         this.properties = properties;
     }
 
+    /**
+     * Retiene el mensaje antes de procesarlo (andesstay.messaging.processing-delay-ms).
+     *
+     * Mientras espera, el mensaje aparece como "Unacked" en la consola de
+     * RabbitMQ y los siguientes quedan "Ready" (prefetch = 1). Así se puede
+     * ver en vivo cómo cada acción de la página llega a la cola.
+     */
+    public void holdBeforeProcessing(String reference) {
+        long delay = properties.processingDelayMs();
+
+        if (delay <= 0) {
+            return;
+        }
+
+        log.info(
+                "Mensaje={} retenido {} ms en la cola {} (se ve como Unacked en RabbitMQ)",
+                reference,
+                delay,
+                properties.route().queue()
+        );
+
+        try {
+            Thread.sleep(delay);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     public void ack(Channel channel, Message message, String reference) {
         long tag = message.getMessageProperties().getDeliveryTag();
         try {

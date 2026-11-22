@@ -1,23 +1,23 @@
 package cl.duoc.andesstay.report.messaging.config;
 
-import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
+import org.springframework.amqp.core.Declarables;
 import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.ExchangeBuilder;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
-
+import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Topología RabbitMQ del consumidor.
+ * Topología RabbitMQ del consumidor (la declara al iniciar).
  *
- *  andesstay.commands (direct)
- *    └── voucher.gen -> report.voucher.q
- *                                 └─(rechazo)─> andesstay.dlx -> report.voucher.dlq
+ *  cmd.direct --(voucher.gen)--+
+ *                                +--> q.cmd.voucher --(rechazo)--> cmd.dead.dlx --> q.cmd.voucher.dlq
+ *  cmd.topic  --(voucher.*)-------+
  *
  * Los argumentos de la cola deben ser idénticos a los declarados por
  * ms-andesstay-reservations; si no, RabbitMQ rechaza la declaración.
@@ -33,11 +33,18 @@ public class RabbitMQConfig {
         this.properties = properties;
     }
 
-    /** Exchange direct de comandos (lo publica ms-andesstay-reservations). */
     @Bean
-    public DirectExchange commandsExchange() {
+    public DirectExchange directExchange() {
         return ExchangeBuilder
-                .directExchange(properties.exchanges().commands())
+                .directExchange(properties.exchanges().direct())
+                .durable(true)
+                .build();
+    }
+
+    @Bean
+    public TopicExchange topicExchange() {
+        return ExchangeBuilder
+                .topicExchange(properties.exchanges().topic())
                 .durable(true)
                 .build();
     }
@@ -51,38 +58,30 @@ public class RabbitMQConfig {
                 .build();
     }
 
-    /** Cola principal: sus rechazos se envían al DLX con la clave de la DLQ. */
+    /**
+     * Cola principal + DLQ + sus 3 bindings (direct, topic y DLX).
+     */
     @Bean
-    public Queue voucherQueue() {
-        return QueueBuilder
-                .durable(properties.route().queue())
+    public Declarables consumerTopology() {
+        MessagingProperties.Route route = properties.route();
+
+        Queue queue = QueueBuilder
+                .durable(route.queue())
                 .deadLetterExchange(properties.exchanges().deadLetter())
-                .deadLetterRoutingKey(properties.route().deadLetterQueue())
+                .deadLetterRoutingKey(route.deadLetterQueue())
                 .build();
-    }
 
-    /** DLQ: guarda los mensajes que no se pudieron procesar. */
-    @Bean
-    public Queue voucherDeadLetterQueue() {
-        return QueueBuilder
-                .durable(properties.route().deadLetterQueue())
+        Queue deadLetterQueue = QueueBuilder
+                .durable(route.deadLetterQueue())
                 .build();
-    }
 
-    @Bean
-    public Binding voucherBinding() {
-        return BindingBuilder
-                .bind(voucherQueue())
-                .to(commandsExchange())
-                .with(properties.route().routingKey());
-    }
-
-    @Bean
-    public Binding voucherDeadLetterBinding() {
-        return BindingBuilder
-                .bind(voucherDeadLetterQueue())
-                .to(deadLetterExchange())
-                .with(properties.route().deadLetterQueue());
+        return new Declarables(
+                queue,
+                deadLetterQueue,
+                BindingBuilder.bind(queue).to(directExchange()).with(route.directKey()),
+                BindingBuilder.bind(queue).to(topicExchange()).with(route.topicPattern()),
+                BindingBuilder.bind(deadLetterQueue).to(deadLetterExchange()).with(route.deadLetterQueue())
+        );
     }
 
     /**

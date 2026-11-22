@@ -9,5 +9,5 @@ WORKDIR /app
 RUN mkdir -p /app/data && chown -R 10001:10001 /app
 COPY --from=build /source/target/*.jar /app/app.jar
 USER 10001:10001
-EXPOSE 8080
+EXPOSE 8084
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

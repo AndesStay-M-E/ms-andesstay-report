@@ -15,7 +15,8 @@ import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Component;
 
 /**
- * Consumidor de la cola report.voucher.q (routing key voucher.gen).
+ * Consumidor de la cola q.cmd.voucher (bindings voucher.gen en cmd.direct
+ * y voucher.* en cmd.topic).
  *
  * Solo traduce el mensaje y decide ACK / reintento / DLQ.
  * La lógica de negocio está en VoucherService.
@@ -55,6 +56,9 @@ public class VoucherCommandListener {
                 envelope.correlationId(),
                 acknowledger.currentAttempt(message) + 1
         );
+
+        // Deja el mensaje visible un momento en RabbitMQ antes de procesarlo.
+        acknowledger.holdBeforeProcessing(reference);
 
         try {
             voucherService.process(envelope);

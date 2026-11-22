@@ -55,6 +55,17 @@ class VoucherServiceTest {
     }
 
     @Test
+    void generaLaBoletaDelCheckout() {
+        UUID eventId = UUID.fromString("9c1e5f64-5717-4562-b3fc-2c963f66afa6");
+        when(repository.findByEventId(eventId)).thenReturn(Optional.empty());
+
+        VoucherResponse response = service.process(envelope(eventId, "BOLETA"));
+
+        assertThat(response.code()).isEqualTo("BOL-000012-20261015-9C1E");
+        assertThat(response.documentType()).isEqualTo("BOLETA");
+    }
+
+    @Test
     void noDuplicaUnMensajeYaProcesado() {
         UUID eventId = UUID.randomUUID();
         Voucher existing = voucher("VCH-000012-20261015-AAAA", TODAY.atTime(9, 0));
