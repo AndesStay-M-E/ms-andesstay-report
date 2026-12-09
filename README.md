@@ -20,6 +20,10 @@ Microservicio de reportería (puerto **8084**). Hace dos cosas:
 - **ACK manual**, **prefetch 1**, 1 consumidor y **espera visible** de `RABBIT_PROCESSING_DELAY_MS` (10 s)
   antes de procesar, para verlo como Unacked / Ready en la consola de RabbitMQ.
 - Error no recuperable → DLQ; recuperable → hasta 3 intentos y luego DLQ; JSON inválido → DLQ.
+- **Lector de la DLQ** (`DeadLetterListener`): lee la DLQ y registra en el log cada mensaje no entregado
+  (`DLQ mensaje no entregado dlq=... colaOrigen=... motivo=rejected vecesMuerto=... cuerpo=...`, sacado del
+  header `x-death`). Lo deja visible `DLQ_HOLD_MS` (15 s) en la DLQ antes del ACK.
+  Con `DLQ_LOGGER_ENABLED=false` no se inicia y los mensajes se quedan acumulados en la DLQ.
 - Código del documento: `<VCH|BOL>-<reserva con 6 dígitos>-<fecha yyyyMMdd>-<4 caracteres>`,
   por ejemplo `BOL-000012-20261015-9C1E`. Un mensaje repetido (mismo `eventId`) no genera otro documento.
 

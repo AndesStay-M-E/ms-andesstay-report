@@ -101,6 +101,14 @@ andesstay:
     # para que se alcance a ver en la consola de RabbitMQ. 0 = sin espera.
     processing-delay-ms: ${RABBIT_PROCESSING_DELAY_MS:10000}
 
+    # Lector de la DLQ: registra en el log cada mensaje no entregado
+    # (cola de origen, motivo y contenido) y luego lo confirma.
+    # hold-ms: tiempo que el mensaje queda visible en la DLQ antes del ACK.
+    # DLQ_LOGGER_ENABLED=false -> los mensajes se quedan acumulados en la DLQ.
+    dead-letter-log:
+      enabled: ${DLQ_LOGGER_ENABLED:true}
+      hold-ms: ${DLQ_HOLD_MS:15000}
+
   # -------------------------------------------------------------------
   # Kafka
   # -------------------------------------------------------------------
